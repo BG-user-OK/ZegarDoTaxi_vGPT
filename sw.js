@@ -1,7 +1,7 @@
 // Service Worker dla Tarczy czasu pracy
 // WAŻNE: przy każdej nowej wersji aplikacji zmień nazwę cache - stare wersje automatycznie się usuną.
-// v7.7.0: independent occupancy scheduler and durable offline queue.
-const CACHE_NAME = 'tarcza-v7.7.0';
+// v7.8.0: daily income snapshot on spreadsheet export.
+const CACHE_NAME = 'tarcza-v7.8.0';
 
 const FILES_TO_CACHE = [
   './',
