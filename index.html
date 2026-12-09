@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Tarcza czasu pracy</title>
-<!-- v7.8.0: based on a previously developed v:1.28 version created by another AI. -->
+<!-- v7.8.1: based on a previously developed v:1.28 version created by another AI. -->
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -5885,7 +5885,7 @@
   <div class="overlay" id="overlay"></div>
 
   <button class="install-btn" id="installBtn" type="button">📥 Zainstaluj</button>
-    <div class="version">v7.8.0</div>
+    <div class="version">v7.8.1</div>
 
   <script>
     const LS_KEY = 'tarcza_state_v1';
@@ -12086,10 +12086,15 @@
     function providerImageSource(provider){
       return provider==='other' ? 'Photos/itaxi.png' : `Photos/${provider}.png`;
     }
-    function manualAmountCursor(value,provider){
+    function moneyProviderAmountText(value,provider){
       const text=formatAmountDisplay(value);
-      if(manualAmountScale(provider)!==100) return inlineCursorHtml(text,true);
+      const hideZeroGroszy=manualAmountScale(provider)===100 || provider==='swinka';
+      return hideZeroGroszy && text.endsWith(',00') ? text.slice(0,-3) : text;
+    }
+    function manualAmountCursor(value,provider){
+      const text=moneyProviderAmountText(value,provider);
       const comma=text.lastIndexOf(',');
+      if(comma===-1 || manualAmountScale(provider)!==100) return inlineCursorHtml(text,true);
       return `${inlineCursorHtml(text.slice(0,comma),true)}${escapeHtml(text.slice(comma))}`;
     }
     function keypadAmountValue(){
@@ -12391,8 +12396,9 @@
       const values={};
       PROVIDERS.forEach(p=>values[p.key]=revenues[p.key]||0);
       const firstProvider=PROVIDERS[0].key;
-      const entryMode=options.entryMode==='endWork'?'endWork':'normal';
+      const entryMode=['endWork','module3'].includes(options.entryMode)?options.entryMode:'normal';
       const workdayInProgress=startWorkMinutes!==null && endWorkMinutes===null;
+      const activeProvider=entryMode==='module3'?'tip':(workdayInProgress?'__counter':firstProvider);
       const suggestedStart=counterStart!==null ? counterStart : (lastCounterEnd!==null ? lastCounterEnd : 0);
       const suggestedEnd=counterEnd!==null ? counterEnd : Math.max(suggestedStart,highestKnownCounterValue());
       let counterTarget=options.counterTarget;
@@ -12405,12 +12411,12 @@
       const draft = {
         entryMode,
         values,
-        activeProvider:workdayInProgress?'__counter':firstProvider,
-        editBase:workdayInProgress?privKmTotal:values[firstProvider],
+        activeProvider,
+        editBase:activeProvider==='__counter'?privKmTotal:values[activeProvider],
         inputRaw:'',
         negative:false,
         explicitClear:false,
-        mode:'replace',
+        mode:entryMode==='module3'?'add':'replace',
         counterTarget,
         counterStartOriginal:counterStart,
         counterEndOriginal:counterEnd,
@@ -12474,10 +12480,10 @@
       const active=draft.activeProvider===key;
       const value=draft.values[key]||0;
       if(active && draft.mode==='add' && draft.editBase!==0 && (draft.inputRaw || draft.negative)){
-        return `${escapeHtml(formatAmountDisplay(draft.editBase))} + ${manualAmountCursor(moneyDraftInputValue(),key)}`;
+        return `${escapeHtml(moneyProviderAmountText(draft.editBase,key))} + ${manualAmountCursor(moneyDraftInputValue(),key)}`;
       }
       if(active) return manualAmountCursor(value,key);
-      return value!==0 ? formatAmountDisplay(value) : '&mdash;';
+      return value!==0 ? moneyProviderAmountText(value,key) : '&mdash;';
     }
     function moneyCounterDraftProp(target,suffix){
       if(target==='priv') return `privKm${suffix}`;
@@ -12539,12 +12545,21 @@
       draft.inputRaw='';
       draft.negative=false;
       draft.explicitClear=false;
-      draft.mode='replace';
+      draft.mode=draft.entryMode==='module3'?'add':'replace';
       updateMoneyPanelView();
     }
     function moveMoneyPanelToNextItem(){
       const draft=moneyPanelDraft;
       if(!draft) return;
+      if(draft.entryMode==='module3'){
+        const order=['tip','__counter','taxi','priv'];
+        const current=draft.activeProvider==='__counter' && draft.counterTarget!=='priv'
+          ? null : draft.activeProvider;
+        const next=order[(order.indexOf(current)+1)%order.length];
+        if(next==='__counter') draft.counterTarget='priv';
+        selectMoneyProvider(next);
+        return;
+      }
       const order=[...PROVIDERS.map(p=>p.key),'__counter'];
       const index=Math.max(0,order.indexOf(draft.activeProvider));
       selectMoneyProvider(order[(index+1)%order.length]);
@@ -14672,7 +14687,7 @@ km priv: 0,00</div>
     // ===== synchronizacja stanu =====
     function appVersionLabel(){
       const el = document.querySelector('.version');
-      return el ? el.textContent.trim() : 'v7.8.0';
+      return el ? el.textContent.trim() : 'v7.8.1';
     }
     const APPSCRIPT_COMPAT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     let appsScriptCompatibilitySessionKey = '';
@@ -17638,7 +17653,8 @@ km priv: 0,00</div>
         return;
       }
       moneyPanelDraft=null;
-      openMoneyPanel({ entryMode:'normal' });
+      const workdayInProgress=startWorkMinutes!==null && endWorkMinutes===null;
+      openMoneyPanel({ entryMode:workdayInProgress?'module3':'normal' });
     });
     const postWorkVerifyEl = document.getElementById('postWorkVerify');
     if(postWorkVerifyEl){

@@ -1,7 +1,7 @@
 // Service Worker dla Tarczy czasu pracy
 // WAŻNE: przy każdej nowej wersji aplikacji zmień nazwę cache - stare wersje automatycznie się usuną.
-// v7.8.0: daily income snapshot on spreadsheet export.
-const CACHE_NAME = 'tarcza-v7.8.0';
+// v7.8.1: provider panel display and Module 3 entry.
+const CACHE_NAME = 'tarcza-v7.8.1';
 
 const FILES_TO_CACHE = [
   './',
