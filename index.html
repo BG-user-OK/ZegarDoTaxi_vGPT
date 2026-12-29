@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Tarcza czasu pracy</title>
-<!-- v7.9.0: based on a previously developed v:1.28 version created by another AI. -->
+<!-- v8.0.0: based on a previously developed v:1.28 version created by another AI. -->
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -5885,7 +5885,7 @@
   <div class="overlay" id="overlay"></div>
 
   <button class="install-btn" id="installBtn" type="button">📥 Zainstaluj</button>
-    <div class="version">v7.9.0</div>
+    <div class="version">v8.0.0</div>
 
   <script>
     const LS_KEY = 'tarcza_state_v1';
@@ -5975,7 +5975,7 @@
     let potWaitingElapsedSec = null;
 
     let revenues = {};
-// Pixel v3.0.0 · Tarcza v7.9.0. Only non-secret shift state travels with revenues.
+// Pixel v3.0.0 · Tarcza v8.0.0. Only non-secret shift state travels with revenues.
     let offerShift=null;
     const OfferClock=(()=>{
       const KEY='tarcza.offers.3.code', QUEUE='tarcza.offers.3.pending';
@@ -14837,7 +14837,7 @@ km priv: 0,00</div>
     // ===== synchronizacja stanu =====
     function appVersionLabel(){
       const el = document.querySelector('.version');
-      return el ? el.textContent.trim() : 'v7.9.0';
+      return el ? el.textContent.trim() : 'v8.0.0';
     }
     const APPSCRIPT_COMPAT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     let appsScriptCompatibilitySessionKey = '';
