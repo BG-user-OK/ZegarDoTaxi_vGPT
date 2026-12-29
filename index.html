@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Tarcza czasu pracy</title>
-<!-- v7.8.1: based on a previously developed v:1.28 version created by another AI. -->
+<!-- v7.9.0: based on a previously developed v:1.28 version created by another AI. -->
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -5885,7 +5885,7 @@
   <div class="overlay" id="overlay"></div>
 
   <button class="install-btn" id="installBtn" type="button">📥 Zainstaluj</button>
-    <div class="version">v7.8.1</div>
+    <div class="version">v7.9.0</div>
 
   <script>
     const LS_KEY = 'tarcza_state_v1';
@@ -5975,6 +5975,144 @@
     let potWaitingElapsedSec = null;
 
     let revenues = {};
+// Pixel v3.0.0 · Tarcza v7.9.0. Only non-secret shift state travels with revenues.
+    let offerShift=null;
+    const OfferClock=(()=>{
+      const KEY='tarcza.offers.3.code', QUEUE='tarcza.offers.3.pending';
+      const pattern=/^T\|(https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec)\|([a-f0-9]{64})$/;
+      let active=null,again=false,last='Jeszcze nie połączono',lastEndCheck=0;
+      const config=()=>pattern.exec(localStorage.getItem(KEY)||'');
+      const pending=()=>JSON.parse(localStorage.getItem(QUEUE)||'[]');
+      function notify(msg){
+        last=msg;
+        const el=document.getElementById('offer-clock-status');
+        if(el) el.textContent=msg;
+      }
+      function schedule(){
+        if(active) again=true;
+        else setTimeout(sync,0);
+      }
+      function publish(){
+        const {id,day,start,end,rev}=offerShift;
+        const list=pending().filter(x=>x.id!==id);
+        list.push({id,day,start,end,rev});
+        localStorage.setItem(QUEUE,JSON.stringify(list));
+        schedule();
+      }
+      function start(edit=false){
+        try {
+          if(!config() || startWorkMinutes===null) return;
+          const day=offerShift?.day||workDate||todayISO();
+          const dt=new Date(day+'T00:00:00');
+          dt.setMinutes(startWorkMinutes);
+          const time=edit ? Math.min(+dt,Date.now()) : Date.now();
+          if(!offerShift) offerShift={id:crypto.randomUUID(),day,start:time,end:0,rev:1,uber:0,bolt:0};
+          else {
+            // Moving the start backwards is safe. Never discard an already booked ride.
+            if(edit) offerShift.start=Math.min(offerShift.start,time);
+            offerShift.end=0;
+            offerShift.rev++;
+          }
+          publish();
+        } catch { notify('Nie zapisano początku. Sprawdź pamięć telefonu.'); }
+      }
+      function end(){
+        try {
+          if(!offerShift || offerShift.end) return;
+          offerShift.end=Math.max(Date.now(),offerShift.start+1);
+          offerShift.rev++;
+          publish();
+        } catch { notify('Nie zapisano końca. Sprawdź pamięć telefonu.'); }
+      }
+      function apply(response){
+        if(!offerShift || response.id!==offerShift.id || !response.totals) return false;
+        const keys=['uber','bolt'];
+        if(!keys.every(k=>Number.isSafeInteger(response.totals[k]) && response.totals[k]>=0 && Number.isSafeInteger(offerShift[k]))) throw Error();
+        const deltas=keys.map(k=>response.totals[k]-offerShift[k]);
+        if(!deltas.some(Boolean)) return false;
+        keys.forEach((k,i)=>{
+          const diff=deltas[i];
+          if(!diff) return;
+          revenues[k]=(revenues[k]||0)+diff;
+          if(moneyPanelDraft) moneyPanelDraft.values[k]=(moneyPanelDraft.values[k]||0)+diff;
+          offerShift[k]=response.totals[k];
+        });
+        if(offerShift.end) saveState();
+        else saveStateAndScheduleAutoSync('pixel_offers');
+        if(moneyPanelDraft) updateMoneyPanelView();
+        renderAll();
+        return true;
+      }
+      async function exchange(){
+        const code=config();
+        if(!code) return;
+        const shifts=pending().slice(0,40);
+        const current=offerShift?.id||'';
+        const controller=new AbortController();
+        const timeout=setTimeout(()=>controller.abort(),18000);
+        try {
+          const resp=await fetch(code[1],{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',
+            headers:{'Content-Type':'text/plain;charset=utf-8'},signal:controller.signal,
+            body:JSON.stringify({role:'clock',key:code[2],shifts,current})});
+          const data=await resp.json();
+          if(!resp.ok || !data.ok || config()?.[0]!==code[0]) throw Error();
+          if(shifts.length){
+            const left=pending().filter(x=>data.seen?.[x.id]!==x.rev);
+            localStorage.setItem(QUEUE,JSON.stringify(left));
+            if(left.length && shifts.some(s=>data.seen?.[s.id]===s.rev)) again=true;
+          }
+          if(current && data.id===current && offerShift?.id===current){
+            const changed=apply(data);
+            if(offerShift.end && changed && !pendingEndWorkExport)
+              showToast('Zmieniono kwotę po zakończeniu. Sprawdź eksport dniówki.','err');
+            if(offerShift.end) lastEndCheck=Date.now();
+          }
+          notify('Połączono · '+new Date().toLocaleTimeString('pl-PL'));
+        } finally { clearTimeout(timeout); }
+      }
+      function sync(){
+        if(active) return active;
+        active=exchange().catch(()=>notify('Brak potwierdzenia. Ponowię automatycznie.'))
+          .finally(()=>{active=null;if(again){again=false;schedule();}});
+        return active;
+      }
+      function tick(){
+        try {
+          if(!config() || document.hidden) return;
+          if(pending().length || (offerShift && (!offerShift.end || pendingEndWorkExport ||
+             Date.now()-offerShift.end<180000 || Date.now()-lastEndCheck>300000))) sync();
+        } catch { notify('Sprawdź połączenie z arkuszem.'); }
+      }
+      function show(){
+        const dlg=document.createElement('dialog');
+        dlg.style.cssText='max-width:min(86vw,440px);padding:20px;background:#fff;color:#15232c;border:0;border-radius:20px;font:16px sans-serif';
+        dlg.innerHTML='<strong>Pixel · Uber i Bolt</strong><p id="offer-clock-status"></p><p>Wklej prywatny kod Tarczy z menu Oferty w arkuszu. Kwoty trafią do bieżącej dniówki.</p><input type="password" autocomplete="off" placeholder="T|https://…|…" style="box-sizing:border-box;width:100%;font-size:16px;padding:12px"><p><button>Połącz</button> <button>Odśwież</button> <button>Zamknij</button></p>';
+        document.body.appendChild(dlg);
+        dlg.querySelectorAll('button').forEach((b,i)=>{
+          b.style.cssText='padding:11px 9px;margin:3px 0;border-radius:10px;border:none;background:#123d56;color:white;font-size:15px';
+          b.onclick=()=>{
+            if(i===2){dlg.close();return;}
+            if(i===0){
+              const value=dlg.querySelector('input').value.trim();
+              if(!pattern.test(value)){notify('Nieprawidłowy kod Tarczy.');return;}
+              localStorage.setItem(KEY,value);
+              dlg.querySelector('input').value='';
+              if(!offerShift && startWorkMinutes!==null && endWorkMinutes===null){start(true);saveState();}
+            }
+            if(config()){notify('Łączenie…');sync();}
+            else notify('Wklej kod Tarczy.');
+          };
+        });
+        dlg.onclose=()=>dlg.remove();
+        dlg.showModal();
+        notify(config()?last:'Wprowadź kod Tarczy');
+        if(config()) sync();
+      }
+      window.addEventListener('online',tick);
+      document.addEventListener('visibilitychange',tick);
+      setInterval(tick,12000);
+      return {start,end,show,sync};
+    })();
     PROVIDERS.forEach(p => revenues[p.key] = 0);
 
     let counterStart = null;
@@ -6064,7 +6202,7 @@
         const state = {
           startWorkMinutes, endWorkMinutes, lastExerciseMinutes, lastEyeExerciseMinutes,
           breakActive, currentBreakStart, breakSegments,
-          exerciseMarkers, breakAdjustMinutes, workDate,
+          exerciseMarkers, breakAdjustMinutes, workDate, offerShift,
           pendingEndWorkExport, dailyExportStatus,
           potDurationMin, potStartedAt, potAckedDone, potUsedToday,
           potPhase, potHeatingElapsedSec, potWaitingStartedAt, potWaitingElapsedSec,
@@ -6101,6 +6239,7 @@
           exerciseMarkers = Array.isArray(s.exerciseMarkers) ? s.exerciseMarkers : [];
           breakAdjustMinutes = s.breakAdjustMinutes || 0;
           workDate = s.workDate || null;
+      offerShift = s.offerShift || null;
           pendingEndWorkExport = !!s.pendingEndWorkExport;
           dailyExportStatus = s.dailyExportStatus ? normalizeDailyExportStatus(s.dailyExportStatus) : null;
           potDurationMin = s.potDurationMin ?? 20;
@@ -6151,7 +6290,7 @@
         state:{
           startWorkMinutes, endWorkMinutes, lastExerciseMinutes, lastEyeExerciseMinutes,
           breakActive, currentBreakStart, breakSegments,
-          exerciseMarkers, breakAdjustMinutes, workDate,
+          exerciseMarkers, breakAdjustMinutes, workDate, offerShift,
           pendingEndWorkExport, dailyExportStatus,
           potDurationMin, potStartedAt, potAckedDone, potUsedToday,
           potPhase, potHeatingElapsedSec, potWaitingStartedAt, potWaitingElapsedSec,
@@ -6173,6 +6312,7 @@
       exerciseMarkers = Array.isArray(s.exerciseMarkers) ? s.exerciseMarkers : [];
       breakAdjustMinutes = s.breakAdjustMinutes || 0;
       workDate = s.workDate || null;
+      offerShift = s.offerShift || null;
       pendingEndWorkExport = !!s.pendingEndWorkExport;
       dailyExportStatus = s.dailyExportStatus ? normalizeDailyExportStatus(s.dailyExportStatus) : buildConfirmedDailyExportStatusForCurrentState();
       potDurationMin = s.potDurationMin ?? 20;
@@ -14314,6 +14454,7 @@ km priv: 0,00</div>
       resetTimeline();
       document.getElementById('workBtn').classList.add('on');
       workDate = todayISO();
+      OfferClock.start(fromEdit);
       if(!fromEdit) restoreDuePostponedNotes(workDate);
       saveStateAndScheduleAutoSync(fromEdit ? 'work_start_edit' : 'work_start');
       startZwWorkdayScope(fromEdit ? 'work_start_edit' : 'work_start');
@@ -14356,6 +14497,7 @@ km priv: 0,00</div>
       if(getPotPhase() === 'heating') renderPotButton();
 
       document.getElementById('workBtn').classList.add('on');
+      OfferClock.start();
       saveStateAndScheduleAutoSync('work_continue');
       resumeDrivingFocusForActiveWork();
       renderAll();
@@ -14429,6 +14571,11 @@ km priv: 0,00</div>
       }
       const url=localStorage.getItem(LS_APPSCRIPT);
       if(counterEnd!==null) lastCounterEnd=counterEnd;
+      if(offerShift){
+        const closing=offerShift.id;
+        await Promise.race([OfferClock.sync(),new Promise(resolve=>setTimeout(resolve,3500))]);
+        if(!pendingEndWorkExport || closing!==offerShift?.id) return;
+      }
       const payload = buildDailyExportPayload();
       setDailyExportPendingPayload(payload, 'work_end_confirmed');
       pendingEndWorkExport = false;
@@ -14461,6 +14608,7 @@ km priv: 0,00</div>
     }
     async function endWork(){
       endWorkMinutes=nowMinutes();
+      OfferClock.end();
       if(breakActive && currentBreakStart!==null){
         breakSegments.push({ start:currentBreakStart, end:endWorkMinutes });
       }
@@ -14498,6 +14646,8 @@ km priv: 0,00</div>
       }
     }
     function resetDayAfterExport(){
+      OfferClock.end();
+      offerShift=null;
       startWorkMinutes=null; endWorkMinutes=null;
       lastExerciseMinutes=null;
       lastEyeExerciseMinutes=null;
@@ -14687,7 +14837,7 @@ km priv: 0,00</div>
     // ===== synchronizacja stanu =====
     function appVersionLabel(){
       const el = document.querySelector('.version');
-      return el ? el.textContent.trim() : 'v7.8.1';
+      return el ? el.textContent.trim() : 'v7.9.0';
     }
     const APPSCRIPT_COMPAT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     let appsScriptCompatibilitySessionKey = '';
@@ -16546,6 +16696,7 @@ km priv: 0,00</div>
               <button class="sync-menu-btn sync-auto-wide ${autoSyncOn?'sync-auto-on':'sync-auto-off'}" type="button" data-sync-act="auto">Auto Sync:<br>${autoSyncOn?'ON':'OFF'}</button>
             </div>
             <button class="sync-menu-btn" type="button" onclick="window.ZpWorkBridge?.show()">Zapnij Pasy — integracja</button>
+            <button class="sync-menu-btn" type="button" onclick="OfferClock.show()">Pixel · Uber i Bolt</button>
             <div class="sync-menu-row sync-edit-row">
               <button class="sync-menu-btn sync-edit sync-edit-square" type="button" data-sync-act="edit">EDYTUJ<br>START CEL</button>
             </div>
