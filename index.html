@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Tarcza czasu pracy</title>
-<!-- v8.2.0: based on a previously developed v:1.28 version created by another AI. -->
+<!-- v8.2.1: based on a previously developed v:1.28 version created by another AI. -->
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -5631,7 +5631,8 @@
     .toast.err{ border-color:#6a2a2a; }
 
     #kmNow{position:fixed;bottom:0;right:76px;z-index:6;border:0;padding:0 10px;color:#ffdf80;background:#101419;border-radius:8px;font:700 22px/30px system-ui;touch-action:manipulation}
-    body:has(#coinBtn.driving-focus-faded) #kmNow,#kmNow[hidden]{display:none}
+    body:has(#coinBtn.driving-focus-faded) #kmNow{opacity:0;pointer-events:none;transition:opacity 5s ease}
+    #kmNow[hidden]{display:none}
     #kmAdjust{position:fixed;inset:auto 0 0;margin:0 auto;width:min(94vw,480px);max-height:var(--room);overflow:auto;padding:12px;border:1px solid #53575c;background:#101318;color:white;border-radius:24px}
     #kmAdjust::backdrop{background:transparent}
     #kmAdjust[open]{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -5904,7 +5905,7 @@
       <button data-km="1"><span>▶</span>+1 km</button>
       <button data-km="10"><span>▶▶</span>+10 km</button>
     </dialog>
-    <div class="version">v8.2.0</div>
+    <div class="version">v8.2.1</div>
 
   <script>
     const LS_KEY = 'tarcza_state_v1';
@@ -5994,7 +5995,7 @@
     let potWaitingElapsedSec = null;
 
     let revenues = {};
-// Pixel v3.2.0 · Tarcza v8.2.0. Only non-secret shift state travels with revenues.
+// Pixel v3.2.1 · Tarcza v8.2.1. Only non-secret shift state travels with revenues.
     let offerShift=null;
     const OfferClock=(()=>{
       const KEY='tarcza.offers.3.code', QUEUE='tarcza.offers.3.pending';
@@ -9851,8 +9852,7 @@
       if(total>0 && counterStart!==null && counterEnd!==null){
         const km=counterEnd-counterStart-privKmTotal;
         if(km>0){
-          const totalInt=Math.floor(total/100);
-          const perKm=totalInt/km;
+          const perKm=total/100/km;
           let coinCls='coin-2', coinFile='2zl.png';
           if(perKm < 1.6){ coinCls='coin-1'; coinFile='1zl.png'; }
           else if(perKm < 4.0){ coinCls='coin-2'; coinFile='2zl.png'; }
@@ -11673,10 +11673,8 @@
       }
       if(id === 'coinBtn'){
         if(kmAdjust.open) return true;
-        const zwSlotState = getZwSessionSlotState();
-        if(shouldShowEyeReminder() || isEyeReminderFading() || shouldShowZwReminderSlot()) return true;
-        if(zwSlotState === 'zw-running' || zwSlotState === 'zw-complete' || zwSlotState === 'zw-red-check' || zwSlotState === 'zw-fading') return true;
-        if(isCoinReminderActionVisibleForDrivingFocus(el)) return true;
+        // Only a reminder actually occupying the slot may keep it lit.
+        return isCoinReminderActionVisibleForDrivingFocus(el);
       }
       return false;
     }
@@ -11849,12 +11847,37 @@
         el.addEventListener('click', interceptDrivingFocusFadedTarget, true);
       });
     }
+    let revenueScope='', lastRevenue='', revenueWakePending=false;
+    function refreshRevenueVisibility(){
+      const scope=getDrivingFocusWorkScopeKey();
+      const signature=PROVIDERS.filter(p=>isDisplayedRevenueProviderKey(p.key))
+        .map(p=>revenues[p.key]||0).join('|');
+      if(scope!==revenueScope) revenueWakePending=false;
+      else if(scope && signature!==lastRevenue) revenueWakePending=true;
+      revenueScope=scope;
+      lastRevenue=signature;
+      if(!revenueWakePending || document.hidden || !isMainScreenVisibleForDrivingFocus()) return;
+      revenueWakePending=false;
+      for(const id of ['moneyBtn','coinBtn']){
+        clearDrivingFocusModuleTimer(id);
+        const state=getDrivingFocusModuleState(id);
+        state.dimmed=false;
+        const el=document.getElementById(id);
+        el.classList.add('driving-focus-instant-restore');
+        el.classList.remove('driving-focus-faded');
+        void el.offsetHeight;
+        requestAnimationFrame(()=>el.classList.remove('driving-focus-instant-restore'));
+        scheduleDrivingFocusModuleFade(id);
+      }
+    }
     function updateDrivingFocusFade(){
       if(!isWorkActiveForDrivingFocus()){
+        revenueScope='';revenueWakePending=false;
         resetDrivingFocusForInactiveWork();
         return;
       }
       ensureDrivingFocusScope();
+      refreshRevenueVisibility();
       applyDrivingFocusVisual();
       if(isMainScreenVisibleForDrivingFocus() && !hasDrivingFocusBlocker()){
         scheduleVisibleDrivingFocusFades();
@@ -14922,7 +14945,7 @@ km priv: 0,00</div>
     // ===== synchronizacja stanu =====
     function appVersionLabel(){
       const el = document.querySelector('.version');
-      return el ? el.textContent.trim() : 'v8.2.0';
+      return el ? el.textContent.trim() : 'v8.2.1';
     }
     const APPSCRIPT_COMPAT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     let appsScriptCompatibilitySessionKey = '';
