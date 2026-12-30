@@ -1,7 +1,7 @@
 // Service Worker dla Tarczy czasu pracy
 // WAŻNE: przy każdej nowej wersji aplikacji zmień nazwę cache - stare wersje automatycznie się usuną.
-// v8.1.0: Pixel offer sync.
-const CACHE_NAME = 'tarcza-v8.1.0';
+// v8.2.0: Pixel offer sync.
+const CACHE_NAME = 'tarcza-v8.2.0';
 
 const FILES_TO_CACHE = [
   './',

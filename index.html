@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Tarcza czasu pracy</title>
-<!-- v8.1.0: based on a previously developed v:1.28 version created by another AI. -->
+<!-- v8.2.0: based on a previously developed v:1.28 version created by another AI. -->
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -5630,6 +5630,17 @@
     .toast.ok{ border-color:#2a6a3a; }
     .toast.err{ border-color:#6a2a2a; }
 
+    #kmNow{position:fixed;bottom:0;right:76px;z-index:6;border:0;padding:0 10px;color:#ffdf80;background:#101419;border-radius:8px;font:700 22px/30px system-ui;touch-action:manipulation}
+    body:has(#coinBtn.driving-focus-faded) #kmNow,#kmNow[hidden]{display:none}
+    #kmAdjust{position:fixed;inset:auto 0 0;margin:0 auto;width:min(94vw,480px);max-height:var(--room);overflow:auto;padding:12px;border:1px solid #53575c;background:#101318;color:white;border-radius:24px}
+    #kmAdjust::backdrop{background:transparent}
+    #kmAdjust[open]{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    #kmAdjust output{grid-column:1/-1;text-align:center;font:800 clamp(38px,13vw,68px)/1.25 system-ui;font-variant-numeric:tabular-nums}
+    #kmAdjust button{border:0;border-radius:16px;background:#643038;color:white;touch-action:manipulation;font:bold clamp(18px,5vw,25px)/1.2 system-ui;min-height:clamp(54px,calc(var(--room)*.26),100px)}
+    #kmAdjust button span{display:block;font-size:1.35em}
+    #kmAdjust output~button{background:#096548}
+    #kmAdjust button:active{filter:brightness(1.6)}
+    #kmAdjust [data-km="1"]{grid-column:2}
     .version{
       position:fixed; right:10px; bottom:6px;
       font-size:13px; color:var(--version);
@@ -5885,7 +5896,15 @@
   <div class="overlay" id="overlay"></div>
 
   <button class="install-btn" id="installBtn" type="button">📥 Zainstaluj</button>
-    <div class="version">v8.1.0</div>
+    <button id="kmNow" type="button" aria-label="Skoryguj licznik końcowy" hidden></button>
+    <dialog id="kmAdjust" aria-label="Korekta licznika w kilometrach">
+      <button data-km="-10"><span>◀◀</span>−10 km</button>
+      <button data-km="-1"><span>◀</span>−1 km</button>
+      <output id="kmValue"></output>
+      <button data-km="1"><span>▶</span>+1 km</button>
+      <button data-km="10"><span>▶▶</span>+10 km</button>
+    </dialog>
+    <div class="version">v8.2.0</div>
 
   <script>
     const LS_KEY = 'tarcza_state_v1';
@@ -5975,7 +5994,7 @@
     let potWaitingElapsedSec = null;
 
     let revenues = {};
-// Pixel v3.1.0 · Tarcza v8.1.0. Only non-secret shift state travels with revenues.
+// Pixel v3.2.0 · Tarcza v8.2.0. Only non-secret shift state travels with revenues.
     let offerShift=null;
     const OfferClock=(()=>{
       const KEY='tarcza.offers.3.code', QUEUE='tarcza.offers.3.pending';
@@ -6031,7 +6050,22 @@
         const bases=response.totals.bases||{};
         const reset=keys.map(k=>Number.isSafeInteger(bases[k]?.ts) && bases[k].ts>(offerShift[k+'At']||0));
         const deltas=keys.map(k=>response.totals[k]-offerShift[k]);
-        if(!reset.some(Boolean) && !deltas.some(Boolean)) return false;
+        const km=response.totals.km??offerShift.km??0;
+        if(!Number.isSafeInteger(km)||km<0) throw Error();
+        const distance=km-(offerShift.km||0);
+        const base=counterEnd??counterStart;
+        const applyKm=distance!==0 && base!=null && Number.isSafeInteger(base);
+        if(!reset.some(Boolean) && !deltas.some(Boolean) && !applyKm) return false;
+        if(applyKm){
+          counterEnd=Math.max(counterStart??0,base+distance);
+          offerShift.km=km;
+          if(moneyPanelDraft && !moneyPanelDraft.counterEndDigits){
+            moneyPanelDraft.counterEndBase=moneyPanelDraft.counterEndOriginal=counterEnd;
+          }
+          if(counterPanelDraft && !counterDraftWasEdited('end')){
+            counterPanelDraft.endBase=counterPanelDraft.originalEnd=counterEnd;
+          }
+        }
         keys.forEach((k,i)=>{
           const diff=deltas[i];
           if(reset[i]){
@@ -9693,6 +9727,47 @@
       return s;
     }
 
+    const kmNow=document.getElementById('kmNow'), kmAdjust=document.getElementById('kmAdjust');
+    let kmTimer;
+    function kmTimeout(){
+      clearTimeout(kmTimer);
+      kmTimer=setTimeout(()=>kmAdjust.close(),20000);
+    }
+    function positionKm(){
+      const coin=document.getElementById('coinBtn').getBoundingClientRect();
+      const bottom=Math.ceil(innerHeight-coin.top+8);
+      kmAdjust.style.bottom=bottom+'px';
+      kmAdjust.style.setProperty('--room',Math.max(0,innerHeight-bottom-8)+'px');
+    }
+    function showKm(active){
+      kmNow.hidden=!active;
+      if(!active){ if(kmAdjust.open) kmAdjust.close(); return; }
+      kmNow.textContent=document.getElementById('kmValue').textContent=String(counterEnd);
+      if(kmAdjust.open) positionKm();
+    }
+    kmNow.onclick=()=>{
+      if(kmNow.hidden || counterEnd===null) return;
+      positionKm();
+      kmAdjust.showModal();
+      kmTimeout();
+    };
+    kmAdjust.onclose=()=>{clearTimeout(kmTimer);applyDrivingFocusVisual();};
+    window.addEventListener('resize',()=>{if(kmAdjust.open)positionKm();});
+    kmAdjust.onclick=e=>{
+      const btn=e.target.closest('button[data-km]');
+      if(!btn){
+        const r=kmAdjust.getBoundingClientRect();
+        if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) kmAdjust.close();
+        return;
+      }
+      kmTimeout();
+      if(counterEnd===null || !kmAdjust.open) return;
+      const next=counterEnd+Number(btn.dataset.km);
+      if(next<counterStart || next>999999){showToast('Poza zakresem licznika','err');return;}
+      counterEnd=next;
+      saveStateAndScheduleAutoSync('counter_adjust');
+      renderAll();
+    };
     function renderMoneyButton(){
       const controls=document.querySelector('.controls');
       const moneyBtn=document.getElementById('moneyBtn');
@@ -9796,6 +9871,7 @@
         coinCell.classList.add('empty');
       }
       const slotState = getReminderSlotDisplayState(coinVisible);
+      showKm(slotState==='coin' && coinVisible);
       const eyeDue = slotState === 'eye';
       const eyeFading = slotState === 'eye-fading';
       const zwDue = slotState === 'zw';
@@ -11596,6 +11672,7 @@
         if(el && (el.classList.contains('on') || el.classList.contains('blink-bg'))) return true;
       }
       if(id === 'coinBtn'){
+        if(kmAdjust.open) return true;
         const zwSlotState = getZwSessionSlotState();
         if(shouldShowEyeReminder() || isEyeReminderFading() || shouldShowZwReminderSlot()) return true;
         if(zwSlotState === 'zw-running' || zwSlotState === 'zw-complete' || zwSlotState === 'zw-red-check' || zwSlotState === 'zw-fading') return true;
@@ -14845,7 +14922,7 @@ km priv: 0,00</div>
     // ===== synchronizacja stanu =====
     function appVersionLabel(){
       const el = document.querySelector('.version');
-      return el ? el.textContent.trim() : 'v8.1.0';
+      return el ? el.textContent.trim() : 'v8.2.0';
     }
     const APPSCRIPT_COMPAT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     let appsScriptCompatibilitySessionKey = '';
