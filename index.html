@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Tarcza czasu pracy</title>
-<!-- v8.2.1: based on a previously developed v:1.28 version created by another AI. -->
+<!-- v8.3.0: based on a previously developed v:1.28 version created by another AI. -->
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -1447,6 +1447,15 @@
       font-size:clamp(24px, 7.6vw, 40px);
     }
     #moneyBot .money-cell-text { --row-shift:-20%; }
+    .controls:not(.results-ended) .money-split{
+      grid-template-rows:minmax(0,2fr) minmax(0,1fr);
+    }
+    .controls:not(.results-ended) #moneyBot{
+      width:55%; justify-self:center;
+    }
+    .controls:not(.results-ended) #moneyBot .money-cell-text{
+      font-size:clamp(16px,5vw,32px);
+    }
     .controls.results-ended .money-split{
       display:block;
       overflow:visible;
@@ -5905,7 +5914,7 @@
       <button data-km="1"><span>▶</span>+1 km</button>
       <button data-km="10"><span>▶▶</span>+10 km</button>
     </dialog>
-    <div class="version">v8.2.1</div>
+    <div class="version">v8.3.0</div>
 
   <script>
     const LS_KEY = 'tarcza_state_v1';
@@ -5995,7 +6004,7 @@
     let potWaitingElapsedSec = null;
 
     let revenues = {};
-// Pixel v3.2.1 · Tarcza v8.2.1. Only non-secret shift state travels with revenues.
+// Pixel v3.2.1 · Tarcza v8.3.0. Only non-secret shift state travels with revenues.
     let offerShift=null;
     const OfferClock=(()=>{
       const KEY='tarcza.offers.3.code', QUEUE='tarcza.offers.3.pending';
@@ -6039,6 +6048,12 @@
       function end(){
         try {
           if(!offerShift || offerShift.end) return;
+          const held=offerShift.held;
+          if(held){
+            revenues[held.source]=(revenues[held.source]||0)+held.cents;
+            offerShift[held.source]+=held.cents;
+            offerShift.held=null;
+          }
           offerShift.end=Math.max(Date.now(),offerShift.start+1);
           offerShift.rev++;
           publish();
@@ -6048,6 +6063,17 @@
         if(!offerShift || response.id!==offerShift.id || !response.totals) return false;
         const keys=['uber','bolt'];
         if(!keys.every(k=>Number.isSafeInteger(response.totals[k]) && response.totals[k]>=0 && Number.isSafeInteger(offerShift[k]))) throw Error();
+        // Compare settled cumulative totals, preserving manual entries and odometer timing.
+        const latest=response.totals.latest;
+        const held=!offerShift.end && latest && latest.cents ? latest : null;
+        if(held && (!keys.includes(held.source) || !Number.isSafeInteger(held.cents) ||
+          held.cents<0 || held.cents>response.totals[held.source])) throw Error();
+        const holdChanged=JSON.stringify(held)!==JSON.stringify(offerShift.held||null);
+        if(held){
+          const totals={...response.totals};
+          totals[held.source]-=held.cents;
+          response={...response,totals};
+        }
         const bases=response.totals.bases||{};
         const reset=keys.map(k=>Number.isSafeInteger(bases[k]?.ts) && bases[k].ts>(offerShift[k+'At']||0));
         const deltas=keys.map(k=>response.totals[k]-offerShift[k]);
@@ -6056,7 +6082,8 @@
         const distance=km-(offerShift.km||0);
         const base=counterEnd??counterStart;
         const applyKm=distance!==0 && base!=null && Number.isSafeInteger(base);
-        if(!reset.some(Boolean) && !deltas.some(Boolean) && !applyKm) return false;
+        if(!reset.some(Boolean) && !deltas.some(Boolean) && !applyKm && !holdChanged) return false;
+        offerShift.held=held;
         if(applyKm){
           counterEnd=Math.max(counterStart??0,base+distance);
           offerShift.km=km;
@@ -8458,10 +8485,11 @@
       // Once the visible ZW control owns a pointer, keep that owner stable until
       // pointerup/cancel. The one-second renderer must not turn it into empty-slot.
       if(isZwReminderPointerGestureActive()) return 'zw';
-      if(coinVisible) return 'coin';
+      if(coinVisible && kmAdjust.open) return 'coin';
       if(shouldShowEyeReminder()) return 'eye';
       if(isEyeReminderFading()) return 'eye-fading';
       if(shouldShowZwReminderSlot()) return 'zw';
+      if(coinVisible) return 'coin';
       return 'empty';
     }
     function scheduleNextZwByMode(mode=zwState.mode, reason='next'){
@@ -9812,7 +9840,7 @@
       const net=Math.max(0,getNetWorkMinutes());
       if(total>0 && net>0){
         const totalInt=Math.floor(total/100);
-        const per=Math.round(totalInt*60/net);
+        const per=Math.round(total/100*60/net);
         let noteCls='note-100', noteFile='100zl.png';
         if(per < 100){ noteCls='note-50'; noteFile='50zl.png'; }
         else if(per < 200){ noteCls='note-100'; noteFile='100zl.png'; }
@@ -14945,7 +14973,7 @@ km priv: 0,00</div>
     // ===== synchronizacja stanu =====
     function appVersionLabel(){
       const el = document.querySelector('.version');
-      return el ? el.textContent.trim() : 'v8.2.1';
+      return el ? el.textContent.trim() : 'v8.3.0';
     }
     const APPSCRIPT_COMPAT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     let appsScriptCompatibilitySessionKey = '';
