@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Tarcza czasu pracy</title>
-<!-- v8.3.1: based on a previously developed v:1.28 version created by another AI. -->
+<!-- v8.3.2: based on a previously developed v:1.28 version created by another AI. -->
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -5943,7 +5943,7 @@
       <button data-km="1"><span>▶</span>+1 km</button>
       <button data-km="10"><span>▶▶</span>+10 km</button>
     </dialog>
-    <div class="version">v8.3.1</div>
+    <div class="version">v8.3.2</div>
 
   <script>
     const LS_KEY = 'tarcza_state_v1';
@@ -6033,7 +6033,7 @@
     let potWaitingElapsedSec = null;
 
     let revenues = {};
-// Pixel v3.2.1 · Tarcza v8.3.1. Only non-secret shift state travels with revenues.
+// Pixel v3.3.1 · Tarcza v8.3.2. Only non-secret shift state travels with revenues.
     let offerShift=null;
     const OfferClock=(()=>{
       const KEY='tarcza.offers.3.code', QUEUE='tarcza.offers.3.pending';
@@ -6088,6 +6088,19 @@
           publish();
         } catch { notify('Nie zapisano końca. Sprawdź pamięć telefonu.'); }
       }
+      // Keep the active keypad attached to the latest confirmed balance.
+      // An unfinished replacement stays editable. An addition follows the new base.
+      function incoming(k,total,delta,replace){
+        const draft=moneyPanelDraft;
+        if(!draft) return;
+        const activeField=draft.activeProvider===k;
+        if(!activeField){
+          draft.values[k]=replace ? total : (draft.values[k]||0)+delta;
+          return;
+        }
+        draft.editBase=replace ? total : draft.editBase+delta;
+        applyMoneyDraftInput();
+      }
       function apply(response){
         if(!offerShift || response.id!==offerShift.id || !response.totals) return false;
         const keys=['uber','bolt'];
@@ -6128,18 +6141,23 @@
           if(reset[i]){
             offerShift[k+'At']=bases[k].ts;
             revenues[k]=offerShift[k]=response.totals[k];
-            if(moneyPanelDraft) moneyPanelDraft.values[k]=revenues[k];
+            incoming(k,revenues[k],diff,true);
             return;
           }
           if(!diff) return;
           revenues[k]=(revenues[k]||0)+diff;
-          if(moneyPanelDraft) moneyPanelDraft.values[k]=(moneyPanelDraft.values[k]||0)+diff;
+          incoming(k,revenues[k],diff,false);
           offerShift[k]=response.totals[k];
         });
         if(offerShift.end) saveState();
         else saveStateAndScheduleAutoSync('pixel_offers');
         if(moneyPanelDraft) updateMoneyPanelView();
         renderAll();
+        if(reset.some(Boolean)){
+          const amounts=keys.filter((k,i)=>reset[i]).map(k=>
+            (k==='uber'?'Uber':'Bolt')+' '+formatAmountDisplay(revenues[k])+' zł');
+          showToast('Odebrano · '+amounts.join(' · '));
+        }
         return true;
       }
       async function exchange(){
@@ -6175,13 +6193,29 @@
           .finally(()=>{active=null;if(again){again=false;schedule();}});
         return active;
       }
-      function tick(){
+      let lastCheck=0;
+      function tick(immediate=false){
         try {
-          if(!config() || document.hidden) return;
-          if(pending().length || (offerShift && (!offerShift.end || pendingEndWorkExport ||
-             Date.now()-offerShift.end<180000 || Date.now()-lastEndCheck>12000))) sync();
+          if(document.hidden || !config()) return;
+          if(!offerShift && startWorkMinutes!==null && endWorkMinutes===null && workDate){
+            start(true);
+            if(offerShift) saveState();
+            return;
+          }
+          if(!pending().length && (!offerShift || (offerShift.end && !pendingEndWorkExport &&
+             Date.now()-offerShift.end>=180000 && Date.now()-lastEndCheck<=12000))) return;
+          const now=Date.now();
+          const interval=moneyPanelDraft ? 3000 : 12000;
+          if(!immediate && now>=lastCheck && now-lastCheck<interval-100) return;
+          if(active){
+            if(immediate) again=true;
+            return;
+          }
+          lastCheck=now;
+          return sync();
         } catch { notify('Sprawdź połączenie z arkuszem.'); }
       }
+      function refresh(){return tick(true);}
       function show(){
         const dlg=document.createElement('dialog');
         dlg.style.cssText='max-width:min(86vw,440px);padding:20px;background:#fff;color:#15232c;border:0;border-radius:20px;font:16px sans-serif';
@@ -6207,10 +6241,10 @@
         notify(config()?last:'Wprowadź kod Tarczy');
         if(config()) sync();
       }
-      window.addEventListener('online',tick);
-      document.addEventListener('visibilitychange',tick);
-      setInterval(tick,12000);
-      return {start,end,show,sync};
+      for(const event of ['online','pageshow','focus']) window.addEventListener(event,refresh);
+      document.addEventListener('visibilitychange',refresh);
+      setInterval(tick,3000);
+      return {start,end,show,sync,refresh};
     })();
     PROVIDERS.forEach(p => revenues[p.key] = 0);
 
@@ -12788,7 +12822,8 @@
         return `${escapeHtml(moneyProviderAmountText(draft.editBase,key))} + ${manualAmountCursor(moneyDraftInputValue(),key)}`;
       }
       if(active) return manualAmountCursor(value,key);
-      return value!==0 ? moneyProviderAmountText(value,key) : '&mdash;';
+      const received=(key==='uber'||key==='bolt') && offerShift?.[key+'At'];
+      return value!==0 || received ? moneyProviderAmountText(value,key) : '&mdash;';
     }
     function moneyCounterDraftProp(target,suffix){
       if(target==='priv') return `privKm${suffix}`;
@@ -13140,6 +13175,7 @@
         bindMoneyKeyWithAiHold(btn);
       });
       updateMoneyPanelView();
+      OfferClock.refresh();
     }
 
     function normalizeAiLabel(value){
@@ -15002,7 +15038,7 @@ km priv: 0,00</div>
     // ===== synchronizacja stanu =====
     function appVersionLabel(){
       const el = document.querySelector('.version');
-      return el ? el.textContent.trim() : 'v8.3.1';
+      return el ? el.textContent.trim() : 'v8.3.2';
     }
     const APPSCRIPT_COMPAT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     let appsScriptCompatibilitySessionKey = '';
