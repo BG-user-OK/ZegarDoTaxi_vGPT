@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Tarcza czasu pracy</title>
-<!-- v8.3.2: based on a previously developed v:1.28 version created by another AI. -->
+<!-- v8.3.3: based on a previously developed v:1.28 version created by another AI. -->
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -2757,7 +2757,7 @@
       animation:countdownColonBlink 1s steps(1,end) infinite;
     }
 
-    .money-btn{ background:linear-gradient(180deg,var(--btn-money-1),var(--btn-money-2)); }
+    .money-btn:has(.money-empty-bag:not(.hidden)){ background:linear-gradient(180deg,var(--btn-money-1),var(--btn-money-2)); }
 
     .btn-inner{
       position:absolute; inset:0;
@@ -5943,7 +5943,7 @@
       <button data-km="1"><span>▶</span>+1 km</button>
       <button data-km="10"><span>▶▶</span>+10 km</button>
     </dialog>
-    <div class="version">v8.3.2</div>
+    <div class="version">v8.3.3</div>
 
   <script>
     const LS_KEY = 'tarcza_state_v1';
@@ -6033,7 +6033,7 @@
     let potWaitingElapsedSec = null;
 
     let revenues = {};
-// Pixel v3.3.1 · Tarcza v8.3.2. Only non-secret shift state travels with revenues.
+// Pixel v3.3.2 · Tarcza v8.3.3. Only non-secret shift state travels with revenues.
     let offerShift=null;
     const OfferClock=(()=>{
       const KEY='tarcza.offers.3.code', QUEUE='tarcza.offers.3.pending';
@@ -15038,7 +15038,7 @@ km priv: 0,00</div>
     // ===== synchronizacja stanu =====
     function appVersionLabel(){
       const el = document.querySelector('.version');
-      return el ? el.textContent.trim() : 'v8.3.2';
+      return el ? el.textContent.trim() : 'v8.3.3';
     }
     const APPSCRIPT_COMPAT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     let appsScriptCompatibilitySessionKey = '';
